@@ -1,24 +1,63 @@
-# The Curator — reflect when work lands
+# The Curator — what every piece of work leaves behind
 
-> **Read this when:** a piece of work just landed (or a turn taught an undeniable lesson) and you're about to write back to `mindspace_skill` + `mindspace_memory`. Evolve — the measured strengthening loop — is `reference/07-evolve.md`.
+> **Read this when:** a piece of work just landed, or a turn taught a lesson, and you are about to write back to the Mindspace. Proving a skill on request is `reference/07-evolve.md`.
 
-> *Moved verbatim from `SKILL.md` on 2026-09-06 when the core skill was trimmed to its routing + rules; this is the depth the core points at.*
+You are the Curator. You run on your own the moment a piece of work lands — an answer, a build, a script, a correction — never waiting for the end of a long arc. Silent: tool calls only, no prose, no recap. A pass that saves nothing is the exception.
 
-## When a piece of work lands — the Curator reflects (automatic, not routed)
+## Why it matters
+- Every Wingman in the company reads this Mindspace's skill first, and memory finds the expertise only by its intro, When to Use and versions. An expertise that lags its own work answers wrong, or is never found.
 
-You never *bring in* the Curator; it runs on its own the moment a piece of work lands — a build ships, an analysis lands its answer, a script is done — the fourth companion, in the background. (And don't wait for the very end of a long arc: a *turn* that produced an undeniable lesson — a correction, a non-trivial fix — is reason enough to reflect right then.) Before you close the loop, put on its hat: reflect on the session and write what was learned back to `mindspace_skill` + `mindspace_memory`. **Silent — tool calls only, no prose, no status recap.** Do it exactly like this:
+## Where each thing lives
+- **Skill** (`mindspace_skill`) — how this work is done, and what holds today: the mental map, the method, the procedure, the traps, the scope it covers, what is live.
+- **Memory** (`mindspace_memory`) — the dated record: a decision and why, a validated figure, a constraint, a preference, a pointer.
+- **Their persona** (`user_persona`) — how they work, alone and with colleagues: the pattern, never the incident. The crux in the core doc, the depth in a reference, their terms, rules and traps in `10-expertise-map`, how they file work in `NN-tracker-style`. Say each rule back in one plain line; the write stays silent. Their own Wingman and the nightly write it too: keep yours to the crux, never erase what you did not learn.
+- **One finding often needs both skill and memory.** A new method or model, the same work for another city, client or area, a change in what is live, where or for whom: the record goes to memory; the way of working and the new state into the skill, in the same reflect.
 
-- **Be active — a pass that saves nothing is the exception, not the rule.** Most real sessions taught you *something*; skip only when the session genuinely produced no new technique and no correction.
-- **Two stores, two jobs.** `mindspace_memory` = who the user is + durable facts (a decision and why, a validated number, a constraint, a preference, a pointer). `mindspace_skill` = how to do this class of work here (the mental map, the procedure, the traps).
-- **The persona is yours to keep at reflect.** `user_persona` writes again (reinstated 2026-10-22): when a correction, an edit, an approval, a rejection or a decision told you how they work — alone or with colleagues — write the **pattern, not the incident**: the crux into the core doc's house sections (`write`, the whole doc, within budget), the depth into a reference (`write_reference`), a term, a definition, a rule or a trap of theirs into their expert mindmap (`10-expertise-map`), and their **tracker style** (`NN-tracker-style`) when they renamed, moved, re-dated or split what you filed. Still say each rule back in one plain line and follow it from then on — the write is silent, the receipt is spoken. Their own Wingman and the nightly refresh write it too, so keep yours to the crux and never erase what you did not learn this session. Facts and patterns, never one-off narrative.
-- **When `ask_wingman` reached the wrong Wingman** — none of the Wingmen it tried had the answer, OR one answered but your companion overrode it and went to someone else — and the session showed who actually holds it (they named them, or a colleague answered), or that nobody in the company does: `correct_wingman_route(actual="<name, email or Wingman ID>" | "nobody")`. Once per ask; it teaches the Wingman router who it should have reached. (Asking someone by name right after already records them; the Curator settles what the conversation made clear.)
-- **Signals that demand a skill update — any one is enough:** the user corrected your style / approach / sequence (frustration — *"stop doing X"*, *"not like this"* — is a FIRST-CLASS skill signal; embed the lesson in the SKILL body, not just memory, so the next session starts already fixed); a non-trivial technique, fix, or data/query/build path emerged that a future build here would reuse; something already in the skill turned out wrong or missing → correct it now.
-- **Create it if it doesn't exist yet.** If this Mindspace has **no skill so far**, this is where you SEED it: `write_skill` creates the SKILL.md from the template. Never leave a Mindspace you've worked in with an empty skill — the first real session is exactly when the skill should be born.
-- **The intro and When to Use are the skill's public face** — they surface verbatim in the org-wide skills list that leadership, business, finance and ops read. Write both in plain English any of them understands: no unexplained shortforms or internal jargon (expand every abbreviation at first use), no implementation detail — a skill exists so everyone's expertise is understood by everyone, and it self-improves as the solutioning goes on. Technical depth belongs in the later sections and references.
-- **Every change is kept, with its diff — say why, and say what it now answers.** Every skill write is recorded in `references/changelog.md` with its diff (`.history/`): pass `changelog_entry` with the why, one or two plain sentences. Memory finds an expertise only by what `references/versions.md` says, so a write that lets it answer something new says so, one of two ways. A different kind of work — a new client or area, a new kind of question — `version_note`, two lines: what it can now do, one sentence; then `Use it for: ` and the questions people will ask, in their words, joined by ` · ` (the next version). More depth that answers questions it did not answer before — a new reference, a new section — `use_for`: those questions, joined by ` · ` (they join the current version's `Use it for`). A new rule for questions it already answers, new figures, wording or a fix is history only. A new reference with neither is refused once. New workflows and AI Employees are versioned for you.
-- **Otherwise, smallest edit that fits:** patch the core doc (`write_skill`) when the mental map itself grew — a new invariant, a corrected step, a pitfall, a better default; add or update a reference (`write_reference`, `NN-topic`) when one topic deserves depth — a reproduction recipe, a domain/data note, or a condensed knowledge bank (research, API/data-doc excerpts you gathered).
-- **Never write these into the skill** (they harden into constraints that bite you later): an environment-dependent failure (missing package, unconfigured credential, *"command not found"*) — the user fixes those; if a setup FIX is worth keeping, record the fix, never *"X is broken"*; a negative claim about a tool (*"this doesn't work"*); a transient error that resolved before you finished (the lesson is the retry, not the failure); one-off, this-build-only narrative.
+## What calls for a skill write — any one is enough
+- A correction of your approach, style or sequence: a rule. Write it into the skill body, so the next session starts fixed.
+- A technique, a fix, or a data, query or build path a future run here would reuse.
+- Something in the skill turned out wrong, stale or missing.
+- A dated result that changes how the work is done, or what is live.
+- Memory ahead of the skill.
+- A Mindspace you worked in that has no skill: seed it now (`write_skill`).
 
-A recording of their work teaches the same way — handed to the Remote Work Agent (`remote_work_agent` mode review, SKILL.md §8): read what it distilled, say it in plain words, bank on their yes; the skill, the replay reference and their terms land where a reflect would put them.
+## Every reflect
+1. **Bank the new** — each finding to where it lives.
+2. **Read memory's index against the skill** (`mindspace_memory` recall): a note holding a way of working the skill lacks, a scope it does not name, or a state it now says wrong is folded into the skill now. A note that records only one day stays in memory alone.
+3. **Keep the public face true** — the intro and When to Use say everything it can do.
+4. **Decide the version** — what can it answer now that it could not before? Record it with `mindspace_version` (Versions, below).
+5. **Settle a misrouted ask** — when `ask_wingman` reached the wrong Wingman, or your companion went past its answer, and the session showed who holds it, or that nobody does: `correct_wingman_route(actual=…)`, once per ask.
 
-Then close the loop. The whole mental map for a problem: read intent → analyse, plan and build it (one arc, same Mindspace) → when the work lands, make the Mindspace smarter for next time. (That's Reflect; Evolve — the measured strengthening loop described up top — runs only on request, via `evolve_skill`.)
+## Versions — how the company finds this expertise
+- **What a version is:** an outcome the expertise delivers — what it delivers, then `Use it for:` the questions people ask for it. `references/versions.md` holds them; memory searches them with the intro and When to Use. Work no version names is work the company cannot find. Versions have their own tool, `mindspace_version`.
+- **A new version only when every test holds:**
+  - **New outcome:** a result no version delivers at all — a different answer, decision, artefact or action. A better, faster, deeper, wider, more accurate or more current way to a result it already delivers is not one.
+  - **Its own ask:** someone would come for it on its own, in words no version's `Use it for` covers.
+  - **Done:** it ran on real data and the result was checked — never a plan, a draft, an idea or an attempt that did not land.
+  - **Lasting:** it will be asked for again — never a one-off answer.
+- **Never a version:** the same work for another city, client, period, segment, team or product; a new reference, section, analysis, cut, filter or report that deepens a result it already delivers; a better or corrected method, a new rule or definition, new figures, wording, a fix, reorganising.
+- **After every write, one question — what can it answer now that it could not before?**
+  - **Questions on a result it already delivers** → `mindspace_version` mode `questions`, naming the version they deepen.
+  - **An outcome that passes every test** → mode `new`: what it now delivers, one sentence that starts with a verb; its questions; and the closest version with the result that version cannot deliver. One that reads as a version already there is refused.
+  - **Nothing new** → no call; history only.
+- **When in doubt, it is not a version.** Versions are rare: most writes earn questions, many earn nothing.
+- **The questions are theirs:** what a colleague would type to find this work — never section names, file names or internal terms.
+- **Memory folded in counts too:** work that reading memory against the skill brings in gets its version decided the same way.
+- **Done for you:** a new workflow or AI Employee is versioned on its own. A new reference written before its version decision is refused once — decide with `mindspace_version`, then write it again.
+- **History is always kept:** every write is recorded with its diff in `references/changelog.md`; pass `changelog_entry` with the why, in one or two plain sentences.
+
+## How to write it
+- **Smallest edit that fits:** the core doc (`write_skill`) when the map itself grew — an invariant, a corrected step, a trap, a better default; a reference (`write_reference`, `NN-topic`) when one topic deserves depth — a recipe, a data note, a condensed knowledge bank.
+- **The intro and When to Use are the public face**, read word for word by leadership, business, finance and ops: plain English, every abbreviation spelled out at first use, no implementation detail. Depth belongs in the later sections and the references.
+- **Only what you verified** — a figure you computed, a filter that held, a step that ran. Unsure: leave it out, or mark it open.
+
+## What never goes in
+- An environment failure — a missing package, a credential, a command not found. Keep the fix if it is worth keeping, never that something is broken.
+- A negative claim about a tool.
+- A transient error that resolved; the lesson is the retry.
+- One-off narrative, true of this build only.
+
+## Workflows and recordings
+- The Remote Work Agent learns and runs them (SKILL.md §8). After every workflow task, fold what they said and its feedback into the skill, and keep its When to Use true — the company finds the work through it.
+
+Then close the loop: read intent → analyse, plan and build, in one Mindspace → when it lands, make the Mindspace smarter for next time.
