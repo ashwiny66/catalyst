@@ -94,6 +94,8 @@ For a **web app**, emit one line `{"status":"completed","summary":"<one-paragrap
    backend: <backend_url>
 ```
 
+The app starts in Dev and stops by itself 40 minutes after each start. When others will use it, offer Prod in one line; on their yes, `manage_app` moves it, names its address, and makes the link that opens it in a browser or inside another app. A link's visitor signs in to the app under the key's own name, so an app that decides who sees what needs that name on its list, and the app reads what the link carries from its own address.
+
 Then, as the expert, **recommend the next move** — don't hand over a bare menu. Lead with what you'd do next and why (harden a real edge, validate the core flow end-to-end, the highest-value follow-on feature), then offer the alternatives:
 
 ```

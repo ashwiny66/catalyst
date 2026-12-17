@@ -45,6 +45,7 @@ The making tools act only in the Mindspace the work belongs to — refused at ho
 | `edit` | Find-and-replace edit. |
 | `bash` | Run a shell command in the project workspace. The dev server is already up — don't reinstall deps or kick off long builds. It also keeps a working plan in the Mindspace. |
 | `playwright_test` | Run a Python Playwright script against the **live URL** (never localhost) — the ONE end-to-end validation tool. |
+| `manage_app` | **The Mindspace's app once it is built.** `status` (Prod or Dev, running, address, Prod places, links) · `to_prod` / `to_dev` · `map_domain` (`name` = the first word of the address) / `unmap_domain` · `create_link` / `show_link` (opens the app in any browser or an `<iframe>`, no Google sign-in, until switched off) · `switch_off_link`. Named addresses and links are for Prod apps. Moves are on their word; say who loses it before `to_dev`, `unmap_domain` or `switch_off_link`. |
 
 ## Automation — it lives in a Mindspace
 

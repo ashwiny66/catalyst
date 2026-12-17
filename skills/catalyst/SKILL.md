@@ -75,6 +75,7 @@ Every piece of work teaches something. Keep it silently the moment it lands, so 
 ## 5. Write code — `reference/03-build-loop.md`, `reference/04-vibe-coding.md`
 - A script, a model, a web app, a scheduled job or an AI Employee — built to last, in the Mindspace it belongs to. AI inside an app is an AI Employee the app reaches through its API (its key in the app's env, read at run time; streaming, request, reply, status) — never a model key or provider SDK in the app.
 - **Test it with `playwright_test` against the live URL before you call it done**, then give the URLs first.
+- **Run it**, on their word: `manage_app` moves it to Prod (always on) or back to Dev (stops 40 minutes after each start), names its address, and makes a link that opens it in any browser or inside another app's page.
 - An app's own rows live in its Database (`app_database`), never the Warehouse; with no Database connected, say so before you build, and ask.
 
 ## 6. Product work — `reference/02-spec-bridge.md`
