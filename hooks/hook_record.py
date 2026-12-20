@@ -218,6 +218,7 @@ try:
     import session_registry as _registry
 except Exception:  # pragma: no cover — a broken registry must not break the hook
     _registry = None
+import client_info  # Claude Code or Codex: tool names, transcript, session name, login
 
 # The firing tab's Claude Code session id — set once per invocation in _run()
 # before any sentinel helper runs. Empty until then.
@@ -984,17 +985,24 @@ def _latest_turn_text(path: str) -> tuple[str, str, list]:
     Returns ``(thinking_text, assistant_text, turn_costs)`` where
     ``turn_costs`` is a list of TurnTokens-shaped dicts (one per
     assistant entry that had a usage block); any element may be empty.
+
+    A Codex transcript is read by ``client_info.rollout_turn``, with the same offset.
     """
     try:
         lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
     except Exception:
-        return "", ""
+        return "", "", []
 
     offsets = _read_offsets()
     start = int(offsets.get(path, 0))
     if start > len(lines):
         # transcript was truncated/rotated — re-process from the top.
         start = 0
+
+    if os.path.basename(path).startswith("rollout-"):
+        turn = client_info.rollout_turn(lines, start)
+        _write_offset(path, len(lines))
+        return turn
 
     text_parts: List[str] = []
     thinking_parts: List[str] = []
@@ -1340,6 +1348,221 @@ def _post_turn(
             ctx.post_dt_ms.append(int((time.monotonic() - t0) * 1000))
 
 
+# ── A tab with no Mindspace: one post per finished turn ─────────────────────
+#
+# Memory learns from a person's Claude Code and Codex sessions even when Catalyst was never opened in the tab
+# (2026-12-19). What leaves the machine on this path is the person's request and the agent's closing reply —
+# never thinking, tool calls or tool outputs. The request is held when it is typed (UserPromptSubmit), and both
+# go in ONE post when the agent stops, to /api/events/session. The server decides who it learns from: for
+# anyone else it answers "off" and this hook stays quiet until `off_until`.
+
+_SESSION_TURNS_DIR = Path.home() / ".claude" / "state" / "catalyst-session-turns"
+_SESSION_SYNC_PATH = Path.home() / ".claude" / "state" / "catalyst-session-sync.json"
+_RENEW_AFTER_S = 7 * 86400        # ask for a fresh sign-in token once ours is a week old
+_REQUEST_KEEP_S = 6 * 3600        # a held request older than this belongs to a turn that never finished
+_REQUESTS_MAX = 8
+_TURN_TEXT_MAX = 20000
+
+
+def _session_sync_off() -> bool:
+    try:
+        return float((json.loads(_SESSION_SYNC_PATH.read_text()) or {}).get("off_until") or 0) > time.time()
+    except Exception:
+        return False
+
+
+def _set_session_sync_off(seconds: float) -> None:
+    try:
+        _SESSION_SYNC_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _SESSION_SYNC_PATH.write_text(json.dumps({"off_until": time.time() + max(60.0, float(seconds))}))
+    except Exception as exc:
+        logger.warning("session sync marker write failed: %s", exc)
+
+
+def _held_path(cc_session_id: str) -> Path:
+    safe = "".join(c for c in cc_session_id if c.isalnum() or c in "-_")[:80] or "unknown"
+    return _SESSION_TURNS_DIR / f"{safe}.json"
+
+
+def _hold_request(cc_session_id: str, text: str) -> None:
+    path = _held_path(cc_session_id)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            held = [r for r in json.loads(path.read_text()) if isinstance(r, dict)]
+        except Exception:
+            held = []
+        held.append({"text": text, "at": _now_iso(), "t": time.time()})
+        path.write_text(json.dumps(held[-_REQUESTS_MAX:]))
+        os.chmod(path, 0o600)
+    except Exception as exc:
+        logger.warning("request not held: %s", exc)
+
+
+def _take_requests(cc_session_id: str) -> List[Dict[str, str]]:
+    """The requests held for this session, oldest first, and the file is gone. Files of turns that never finished
+    (a closed tab) are cleared on the way."""
+    path = _held_path(cc_session_id)
+    out: List[Dict[str, str]] = []
+    try:
+        fresh = time.time() - _REQUEST_KEEP_S
+        out = [{"text": str(r.get("text") or ""), "at": str(r.get("at") or "")}
+               for r in json.loads(path.read_text()) if isinstance(r, dict) and float(r.get("t") or 0) >= fresh]
+    except Exception:
+        out = []
+    try:
+        path.unlink()
+    except Exception:
+        pass
+    try:
+        stale = time.time() - 2 * 86400
+        for other in _SESSION_TURNS_DIR.glob("*.json"):
+            if other.stat().st_mtime < stale:
+                other.unlink()
+    except Exception:
+        pass
+    return out
+
+
+def _token_is_old(creds: Dict[str, Any]) -> bool:
+    try:
+        from datetime import datetime, timezone
+        issued = datetime.fromisoformat(str(creds.get("issued_at") or "").replace("Z", "+00:00"))
+        return (datetime.now(tz=timezone.utc) - issued).total_seconds() > _RENEW_AFTER_S
+    except Exception:
+        return False
+
+
+def _token_expired(creds: Dict[str, Any]) -> bool:
+    try:
+        from datetime import datetime, timezone
+        exp = str(creds.get("exp") or "").strip()
+        return bool(exp) and datetime.fromisoformat(exp.replace("Z", "+00:00")) <= datetime.now(tz=timezone.utc)
+    except Exception:
+        return False
+
+
+def _post_session(backend_url: str, token: str, body: Dict[str, Any], ctx: _RunCtx) -> Optional[Dict[str, Any]]:
+    """POST one finished turn; the server's answer, or None when it did not take it."""
+    url = f"{backend_url.rstrip('/')}/api/events/session"
+    req = urlrequest.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
+                             headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    t0 = time.monotonic()
+    code = 0
+    try:
+        with urlrequest.urlopen(req, timeout=6.0) as resp:
+            code = resp.status
+            answer = json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
+            return answer if isinstance(answer, dict) else {}
+    except urlerror.HTTPError as exc:
+        code = exc.code
+        _log_info(ctx, "POST %s -> HTTP %s", url, exc.code)
+        return None
+    except Exception as exc:
+        _log_warn(ctx, "POST %s failed: %s", url, exc)
+        return None
+    finally:
+        ctx.http_codes.append(code)
+        ctx.post_dt_ms.append(int((time.monotonic() - t0) * 1000))
+
+
+def _turns_now(event: Dict[str, Any], held: List[Dict[str, str]], reply: str) -> List[Dict[str, Any]]:
+    """The turn(s) the agent's stopping just ended, each with the id the session's own file gives it — the same id
+    a later sync of the tab reads (``session_turns`` · ``/catalyst:sync``), so Catalyst keeps a turn once whoever sends it.
+
+    Codex names the turn in the event. For Claude Code the file is read back to the last stop: usually one turn; a
+    turn the person interrupted before this one comes with it (no stop ever fired for it). When the file cannot say,
+    what this hook held itself goes under a made-up id — the server still refuses the same words sent twice. When the
+    file says nothing followed its last stop and no request is held, nothing is sent: the reply in hand belongs to a
+    turn already sent."""
+    now = _now_iso()
+    made_up = [{"id": uuid4().hex[:16], "requests": held, "reply": reply, "at": now}]
+    if client_info.which(event) == client_info.CODEX:
+        turn_id = str(event.get("turn_id") or "").strip()
+        return [dict(made_up[0], id=turn_id)] if turn_id else made_up
+    try:
+        import session_turns
+        found = session_turns.claude_since_stop(str(event.get("transcript_path") or ""))
+    except Exception as exc:
+        logger.warning("session file not read for the turn id: %s", exc)
+        found = None
+    if found == [] and not held:
+        return []                                   # the file was read: no turn has ended since its last stop
+    if not found or not found[-1].get("open"):
+        return made_up
+    last = found[-1]
+    out = [{"id": t["id"], "requests": t["requests"], "reply": t["reply"], "at": t["at"]}
+           for t in found[:-1] if t.get("requests") or t.get("reply")]
+    out.append({"id": last["id"], "requests": last.get("requests") or held,
+                "reply": reply or last.get("pending_reply") or "", "at": now})
+    return out
+
+
+def _session_turn(ctx: _RunCtx, event: Dict[str, Any], cc_session_id: str) -> int:
+    """This tab has no Mindspace. Hold the person's request when it is typed; when the agent stops, send the
+    request and the closing reply in one post. Silent in every other case — and on UserPromptSubmit nothing is
+    ever printed (a hook's stdout there becomes part of the prompt)."""
+    if ctx.hook not in ("UserPromptSubmit", "Stop"):
+        ctx.noop_reason = "no-session-for-tab"
+        return 0
+    creds = _read_events_jwt() or {}
+    token = (creds.get("events_jwt") or "").strip()
+    if not token:                                   # never signed in to Catalyst on this machine
+        ctx.noop_reason = "no-session-for-tab"
+        return 0
+    if _token_expired(creds):
+        ctx.has_events_jwt = "expired"
+        ctx.noop_reason = "events-jwt-expired"
+        return 0
+    if _session_sync_off():
+        ctx.noop_reason = "session-sync-off"
+        return 0
+
+    if ctx.hook == "UserPromptSubmit":
+        text = (event.get("prompt") or "").strip()
+        if text:
+            if len(text) > _TURN_TEXT_MAX:
+                text = text[:_TURN_TEXT_MAX] + "\n…[truncated]"
+            _hold_request(cc_session_id, text)
+        ctx.noop_reason = "session-request-held"
+        return 0
+
+    requests = _take_requests(cc_session_id)
+    reply = client_info.closing_reply(event)
+    if len(reply) > _TURN_TEXT_MAX:
+        reply = reply[:_TURN_TEXT_MAX] + "\n…[truncated]"
+    if not requests and not reply:
+        ctx.noop_reason = "session-empty-turn"
+        return 0
+    client = client_info.session_info(event)
+    if not client.get("attended", True):            # a script started this session: not a person's words
+        ctx.noop_reason = "session-not-attended"
+        return 0
+    turns = [t for t in _turns_now(event, requests, reply) if t.get("requests") or t.get("reply")]
+    if not turns:
+        ctx.noop_reason = "session-empty-turn"
+        return 0
+    body: Dict[str, Any] = {"client": client, "renew": _token_is_old(creds)}
+    if len(turns) == 1:
+        body["turn"] = turns[0]
+    else:
+        body["turns"] = turns
+    ctx.has_events_jwt = "yes"
+    answer = _post_session(_resolve_backend_url(), token, body, ctx)
+    if answer is None:
+        ctx.noop_reason = f"session-post-failed(http={','.join(str(c) for c in ctx.http_codes)})"
+        return 0
+    fresh = (answer.get("events_jwt") or "").strip()
+    if fresh and _write_events_jwt(fresh, (answer.get("events_jwt_exp") or "").strip()):
+        logger.info("events_jwt renewed exp=%s", answer.get("events_jwt_exp") or "(none)")
+    if answer.get("sync") == "off":
+        _set_session_sync_off(float(answer.get("retry_after_s") or 6 * 3600))
+        ctx.noop_reason = "session-sync-off"
+        return 0
+    ctx.posted_kinds.append("session_turn")
+    return 0
+
+
 # ── Entry point ─────────────────────────────────────────────────────────────
 
 
@@ -1411,6 +1634,8 @@ def _run(ctx: _RunCtx, stream) -> int:
     # are best-effort — missing values render as `?` in the summary.
     ctx.hook = (event.get("hook_event_name") or os.getenv("CLAUDE_HOOK_EVENT") or "?").strip()
     ctx.tool = (event.get("tool_name") or "?").strip()
+    # Codex spells our server `catalyst_mcp`; everything below expects `catalyst-mcp`.
+    event["tool_name"] = client_info.tool_name(event.get("tool_name") or "")
     cc_session_id = (event.get("session_id") or "").strip()
     ctx.cc_session = (cc_session_id or "?")[:8]
 
@@ -1434,11 +1659,10 @@ def _run(ctx: _RunCtx, stream) -> int:
 
     sentinel = _read_sentinel()
     if sentinel is None:
-        # This tab has no registry row → no active Catalyst session here.
-        # Other tabs' sessions are invisible to this hook (per-tab rows) —
-        # the old cross-tab "not-owner" drop can no longer happen.
-        ctx.noop_reason = "no-session-for-tab"
-        return 0
+        # This tab has no registry row → no Mindspace here. Other tabs' sessions are
+        # invisible to this hook (per-tab rows). Memory still learns from the session:
+        # the person's request and the agent's closing reply go to the session door.
+        return _session_turn(ctx, event, cc_session_id)
     ctx.owner_match = "true"
 
     # When a session-info-bearing catalyst tool just ran (confirm,
@@ -1460,9 +1684,8 @@ def _run(ctx: _RunCtx, stream) -> int:
 
     session_id = sentinel.get("session_id") or ""
     if not session_id:
-        _log_warn(ctx, "sentinel missing session_id: %r", sentinel)
-        ctx.noop_reason = "sentinel-missing-session-id"
-        return 0
+        # A row with no Mindspace yet (Catalyst opened, nothing in focus): the same door.
+        return _session_turn(ctx, event, cc_session_id)
     ctx.session = session_id[:8]
 
     # THE rule (user, 2026-10-27): the Mindspace in focus gets the messages —
@@ -1515,6 +1738,9 @@ def _run(ctx: _RunCtx, stream) -> int:
         return 0
 
     backend_url = _resolve_backend_url()
+    # The app, the session's id and name and its login travel beside every record
+    # (the server keeps them: backend/client_sessions.py).
+    client = client_info.info(event)
     auto_complete_payload: Optional[Dict[str, Any]] = None
     attempted = 0  # how many records we tried to POST (excl. auto_complete)
     for rec in records:
@@ -1525,7 +1751,7 @@ def _run(ctx: _RunCtx, stream) -> int:
             auto_complete_payload = rec.get("payload") or {}
             continue
         attempted += 1
-        ok = _post_turn(backend_url, session_id, rec, ctx=ctx)
+        ok = _post_turn(backend_url, session_id, {**rec, "client": client}, ctx=ctx)
         if ok:
             ctx.posted_kinds.append(rec.get("kind", "?"))
 

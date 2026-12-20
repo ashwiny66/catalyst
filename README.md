@@ -30,6 +30,40 @@ cp .env.example .env
 # edit .env to point at your self-hosted catalyst-mcp + catalyst-builder
 ```
 
+### In Codex
+
+```sh
+codex plugin marketplace add buildwithcatalystai/catalyst
+codex plugin add catalyst@catalyst-aibuilder
+codex mcp login catalyst-mcp
+```
+
+Codex runs a plugin's hooks only after you approve them: open `/hooks` in the CLI, or **Settings > Hooks** in
+the desktop app, and trust Catalyst's. Until then Catalyst's tools work but the conversation does not sync.
+Codex asks again after each plugin update. (The status line is Claude Code only.)
+
+## What syncs
+
+Once a session is in a Mindspace, its messages, replies and tool calls go to that Mindspace's conversation.
+Each one carries the session's id and name and the email and account id you are signed in to Claude Code or
+Codex with. Sign-in tokens never leave your machine.
+
+A session with **no Mindspace** sends less, and only when your company has turned this on and your memory is on:
+what you typed and the assistant's closing reply to it, once per finished turn, with the session's name and the
+name of the folder it ran in. No thinking, no tool calls, no tool output and no file contents leave your machine
+on this path. Catalyst reads it into your own memory as a private conversation; only engineering work goes on to
+update an expertise. Switch it off under Wingman Preferences, or keep one folder out from the session's page in Memory.
+A session a script started is never sent.
+
+**Syncing a tab's past.** Nothing older is sent by itself. `/catalyst:sync` lists your Claude Code and Codex tabs of
+the last 7 days that had no Mindspace — name, folder, when you last worked in it, how many turns, and whether
+Catalyst already has them — and you say which ones to sync: one tab, a few, this tab, or all. For a chosen tab it
+reads the session's own file on your machine, asks Catalyst which turns it already holds, and sends only the
+missing ones, in the background. Syncing a tab again sends nothing twice. Sending takes seconds; memory then
+reads the tab a day at a time, starting within a minute, and the command tells you how many days are read and
+about how long is left. A turn that ended with Catalyst open in
+the tab is left out (it already went to its Mindspace), and so is a turn still running.
+
 ## Configure
 
 `.env` exposes two URLs:

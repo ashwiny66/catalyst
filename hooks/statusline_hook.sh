@@ -18,6 +18,10 @@ case "$here" in "$0") here=. ;; esac
 what=$1
 case "$what" in install|capture|doctor) ;; *) exit 0 ;; esac
 
+# Codex runs these same hooks and has no status line to install: it sets PLUGIN_ROOT beside the
+# CLAUDE_PLUGIN_ROOT it provides for compatibility; Claude Code sets only the latter.
+[ -n "${PLUGIN_ROOT:-}" ] && [ "$PLUGIN_ROOT" = "${CLAUDE_PLUGIN_ROOT:-}" ] && exit 0
+
 have_python3() {
   command -v python3 >/dev/null 2>&1 || return 1
   if [ -x /usr/bin/xcode-select ] && [ "$(command -v python3)" = /usr/bin/python3 ]; then

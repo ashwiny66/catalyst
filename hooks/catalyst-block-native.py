@@ -89,6 +89,7 @@ try:
     import session_registry as registry
 except Exception:  # pragma: no cover — a broken registry must not block tools
     registry = None
+import client_info  # Claude Code or Codex: how our tools are spelled
 
 # Pattern-match instead of fixed-prefix because Claude Code mangles the
 # namespace boundary differently across registration paths:
@@ -98,6 +99,9 @@ except Exception:  # pragma: no cover — a broken registry must not block tools
 #
 #   Plugin install (`/plugin install catalyst@catalyst-aibuilder`)
 #     →  mcp__plugin_catalyst_catalyst-mcp__<tool>     ← CC turns ":" into "_"
+#
+#   Codex
+#     →  mcp__catalyst_mcp__<tool>                     ← respelled by client_info.tool_name
 #
 # Both end with the literal substring "catalyst-mcp__<tool>". Detecting on
 # that marker keeps the hook working regardless of how (or whether) CC
@@ -402,7 +406,8 @@ def main() -> int:
         return 0  # malformed input — don't block
 
     cc_session_id = (event.get("session_id") or "").strip()
-    tool_name = event.get("tool_name", "") or ""
+    # Codex spells our server `catalyst_mcp`; everything below expects `catalyst-mcp`.
+    tool_name = client_info.tool_name(event.get("tool_name", "") or "")
     is_cat = _is_catalyst_mcp_tool(tool_name)
     entry = registry.read_entry(cc_session_id) if (registry and cc_session_id) else None
     _debug_log(
