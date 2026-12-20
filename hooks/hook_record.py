@@ -1379,6 +1379,32 @@ def _set_session_sync_off(seconds: float) -> None:
         logger.warning("session sync marker write failed: %s", exc)
 
 
+_SESSION_PAUSED_PATH = Path.home() / ".claude" / "state" / "catalyst-session-paused.json"
+
+
+def _session_paused(cc_session_id: str) -> bool:
+    """The person paused this tab in Catalyst (or keeps its folder out): nothing of it is sent until the marker ends,
+    then the door is asked again."""
+    try:
+        return float((json.loads(_SESSION_PAUSED_PATH.read_text()) or {}).get(cc_session_id) or 0) > time.time()
+    except Exception:
+        return False
+
+
+def _set_session_paused(cc_session_id: str, seconds: float) -> None:
+    try:
+        now = time.time()
+        try:
+            held = {k: float(v) for k, v in (json.loads(_SESSION_PAUSED_PATH.read_text()) or {}).items() if float(v) > now}
+        except Exception:
+            held = {}
+        held[cc_session_id] = now + max(60.0, float(seconds))
+        _SESSION_PAUSED_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _SESSION_PAUSED_PATH.write_text(json.dumps(held))
+    except Exception as exc:
+        logger.warning("paused-tab marker write failed: %s", exc)
+
+
 def _held_path(cc_session_id: str) -> Path:
     safe = "".join(c for c in cc_session_id if c.isalnum() or c in "-_")[:80] or "unknown"
     return _SESSION_TURNS_DIR / f"{safe}.json"
@@ -1517,6 +1543,9 @@ def _session_turn(ctx: _RunCtx, event: Dict[str, Any], cc_session_id: str) -> in
     if _session_sync_off():
         ctx.noop_reason = "session-sync-off"
         return 0
+    if _session_paused(cc_session_id):              # their own word in Catalyst: this tab stays on the laptop
+        ctx.noop_reason = "session-paused-by-person"
+        return 0
 
     if ctx.hook == "UserPromptSubmit":
         text = (event.get("prompt") or "").strip()
@@ -1558,6 +1587,10 @@ def _session_turn(ctx: _RunCtx, event: Dict[str, Any], cc_session_id: str) -> in
     if answer.get("sync") == "off":
         _set_session_sync_off(float(answer.get("retry_after_s") or 6 * 3600))
         ctx.noop_reason = "session-sync-off"
+        return 0
+    if answer.get("skip"):                          # paused in Catalyst, or its folder is kept out: nothing was stored
+        _set_session_paused(cc_session_id, float(answer.get("retry_after_s") or 600))
+        ctx.noop_reason = "session-paused-by-person"
         return 0
     ctx.posted_kinds.append("session_turn")
     return 0
@@ -1687,6 +1720,14 @@ def _run(ctx: _RunCtx, stream) -> int:
         # A row with no Mindspace yet (Catalyst opened, nothing in focus): the same door.
         return _session_turn(ctx, event, cc_session_id)
     ctx.session = session_id[:8]
+    if ctx.hook == "Stop":
+        # A request held while this tab had no Mindspace belongs to the turn that just went to its Mindspace: it must
+        # never ride on a later turn after the tab leaves Catalyst.
+        try:
+            if _held_path(cc_session_id).exists():
+                _take_requests(cc_session_id)
+        except Exception:
+            pass
 
     # THE rule (user, 2026-10-27): the Mindspace in focus gets the messages —
     # whatever its stage. A session_id bound here (checked above) IS the focus, so

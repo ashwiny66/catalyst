@@ -259,6 +259,45 @@ def test_off_from_the_server_keeps_the_hook_quiet_and_an_old_sign_in_is_renewed(
     assert not list((state / "catalyst-session-turns").glob("*.json"))
 
 
+def test_a_tab_its_person_paused_stays_on_the_laptop(tmp_path):
+    """The door answers ``skip`` for a tab paused in Catalyst (or whose folder is kept out): that tab then sends and
+    holds nothing until the marker ends; another tab is not touched."""
+    posted = []
+
+    class Server(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            posted.append(body)
+            paused = body["client"]["session_id"] == "paused-tab"
+            data = json.dumps({"ok": True, "kept": 0, "skip": "blocked", "retry_after_s": 600} if paused else {"ok": True, "kept": 2}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "CATALYST_BACKEND_URL": f"http://127.0.0.1:{server.server_port}"}
+    state = _signed_in(tmp_path)
+
+    def turn(tab, n):
+        for event in ({"hook_event_name": "UserPromptSubmit", "prompt": f"ask {n}"},
+                      {"hook_event_name": "Stop", "last_assistant_message": f"answer {n}"}):
+            subprocess.run([sys.executable, str(HOOKS / "hook_record.py")], capture_output=True, text=True, env=env,
+                           input=json.dumps({"session_id": tab, "transcript_path": str(tmp_path / "none.jsonl"), **event}))
+
+    turn("paused-tab", 1)                                       # answered "skip"
+    turn("paused-tab", 2)                                       # so this one never leaves, and its request is not held
+    turn("other-tab", 3)
+    server.shutdown()
+    assert [b["client"]["session_id"] for b in posted] == ["paused-tab", "other-tab"]
+    assert "paused-tab" in json.loads((state / "catalyst-session-paused.json").read_text())
+    assert not list((state / "catalyst-session-turns").glob("*.json"))
+
+
 def test_the_closing_reply_is_read_from_the_end_of_either_transcript(tmp_path):
     claude = tmp_path / "c.jsonl"
     _claude_turn(claude)
