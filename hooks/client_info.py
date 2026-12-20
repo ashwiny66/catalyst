@@ -57,10 +57,25 @@ def info(event: Dict[str, Any]) -> Dict[str, str]:
             "account_email": email, "account_id": account}
 
 
+def started_in(event: Dict[str, Any]) -> str:
+    """The name of the folder the session was started in, read from its own file ('' when it cannot say)."""
+    path = str(event.get("transcript_path") or "")
+    if not path or not os.path.isfile(path):
+        return ""
+    try:
+        import session_turns                      # imported here: that module imports this one
+        meta = session_turns.codex_meta(path) if which(event) == CODEX else session_turns.claude_meta(path)
+        return str(meta.get("folder") or "")
+    except Exception:
+        return ""
+
+
 def session_info(event: Dict[str, Any]) -> Dict[str, Any]:
     """``info`` plus what a session with no Mindspace also sends: the folder it runs in (its name only, never the
-    path) and whether a person started it."""
-    folder = os.path.basename(str(event.get("cwd") or "").rstrip("/\\"))
+    path) and whether a person started it. The folder is where the session STARTED — its own file says — not where the
+    shell stands when the agent stops: a ``cd`` mid-session must not move the tab to another folder (what the person
+    keeps out is a folder by name, and a sync of the tab's past names the starting folder too)."""
+    folder = started_in(event) or os.path.basename(str(event.get("cwd") or "").rstrip("/\\"))
     return {**info(event), "folder": folder[:120], "attended": attended(event)}
 
 

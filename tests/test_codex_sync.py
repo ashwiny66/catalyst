@@ -259,6 +259,16 @@ def test_off_from_the_server_keeps_the_hook_quiet_and_an_old_sign_in_is_renewed(
     assert not list((state / "catalyst-session-turns").glob("*.json"))
 
 
+def test_a_tabs_folder_is_where_it_started_not_where_the_shell_stands(tmp_path):
+    """A `cd` mid-session must not move the tab: the folder is read from the session's own file."""
+    path = tmp_path / "s9.jsonl"
+    path.write_text(json.dumps({"type": "user", "cwd": "/Users/me/work/deployer", "entrypoint": "cli", "sessionId": "s9",
+                                "message": {"role": "user", "content": "hi"}}) + "\n")
+    here = {"session_id": "s9", "transcript_path": str(path), "cwd": "/Users/me/.claude/skills"}
+    assert client_info.session_info(here)["folder"] == "deployer"
+    assert client_info.session_info({"session_id": "s9", "transcript_path": str(tmp_path / "none.jsonl"), "cwd": "/a/b/fallback"})["folder"] == "fallback"
+
+
 def test_a_tab_its_person_paused_stays_on_the_laptop(tmp_path):
     """The door answers ``skip`` for a tab paused in Catalyst (or whose folder is kept out): that tab then sends and
     holds nothing until the marker ends; another tab is not touched."""
