@@ -1,5 +1,5 @@
 {
-  "description": "Catalyst plugin hooks: PreToolUse guard + PostToolUse/Stop/UserPromptSubmit event sink + the status line (SessionStart installs it, Pre/PostToolUse feed it). The status line entries run `sh statusline_hook.sh …; exit 0`: the launcher picks node, else python3, else nothing; the trailing `exit 0` keeps a machine without `sh` (Windows without Git Bash, where hooks run in PowerShell) quiet too — stderr of a hook that exits 0 goes to the debug log only, never the transcript.",
+  "description": "Catalyst plugin hooks: PreToolUse guard + PostToolUse/Stop/UserPromptSubmit event sink + a memory nudge on every message (UserPromptSubmit: Claude decides what to read; PreCompact brings the fuller note back) + the status line (SessionStart installs it, Pre/PostToolUse feed it). The status line entries run `sh statusline_hook.sh …; exit 0`: the launcher picks node, else python3, else nothing; the trailing `exit 0` keeps a machine without `sh` (Windows without Git Bash, where hooks run in PowerShell) quiet too — stderr of a hook that exits 0 goes to the debug log only, never the transcript.",
   "hooks": {
     "SessionStart": [
       {
@@ -72,6 +72,22 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/hook_record.py\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/memory_nudge.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/memory_nudge.py\"",
+            "timeout": 5
           }
         ]
       }
