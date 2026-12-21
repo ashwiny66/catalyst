@@ -137,7 +137,8 @@ def gather(days: float = DAYS, only: Optional[Sequence[str]] = None) -> Tuple[Li
             elif t.get("open"):
                 left["still_running"] += 1
             elif t.get("requests") or t.get("reply"):
-                turns.append({"id": t["id"], "requests": t["requests"], "reply": t["reply"], "at": t["at"]})
+                turns.append(dict({"id": t["id"], "requests": t["requests"], "reply": t["reply"], "at": t["at"]},
+                                  **({"work": t["work"]} if t.get("work") else {})))
         if not turns:
             continue
         name = client_info.codex_session_name(sid) if codex else client_info.claude_session_name(sid, path)
@@ -163,7 +164,8 @@ def posts(turns: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
     cur: List[Dict[str, Any]] = []
     size = 0
     for t in turns:
-        n = len(t.get("reply") or "") + sum(len(r.get("text") or "") for r in t.get("requests") or []) + 200
+        n = (len(t.get("reply") or "") + sum(len(r.get("text") or "") for r in t.get("requests") or []) + 200
+             + (len(json.dumps(t["work"])) if t.get("work") else 0))
         if cur and (len(cur) >= TURNS_A_POST or size + n > POST_BYTES):
             out.append(cur)
             cur, size = [], 0

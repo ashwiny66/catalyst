@@ -2,7 +2,7 @@
 description: Sync a tab's past into Catalyst — pick which of your Claude Code or Codex tabs of the last 7 days to send; only what Catalyst does not hold yet.
 ---
 
-The user wants some of their recent coding tabs caught up in Catalyst's memory. Nothing syncs by itself: they choose, tab by tab. A tab here is a Claude Code or Codex session that ran with no Mindspace. What is sent for a chosen tab: the requests they typed and the assistant's closing replies of its last 7 days, nothing else — and only what Catalyst does not already hold, so syncing a tab twice sends nothing twice.
+The user wants some of their recent coding tabs caught up in Catalyst's memory. Nothing syncs by itself: they choose, tab by tab. A tab here is a Claude Code or Codex session that ran with no Mindspace. What is sent for a chosen tab, for its last 7 days: the requests they typed, the assistant's closing replies, and what the assistant did in between — the repository and branch, each file it changed with the lines put in and taken out, the commands it ran, the files it opened, the commits and pull requests. Never its thinking, never what a file held or a command printed (git and gh apart), never the lines of a file that holds secrets. Only what Catalyst does not already hold is sent, so syncing a tab twice sends nothing twice.
 
 **1. Show them their tabs.** Run this ONE shell command with the native Bash tool (it sends nothing):
 

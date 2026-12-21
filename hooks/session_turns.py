@@ -7,8 +7,10 @@ Two callers, ONE reader — so a turn has the same id whoever sends it, and the 
     the sync         the last 7 days of the tabs a person asks to sync (``session_catchup.py``, ``/catalyst:sync``)
                      — ``claude_turns`` / ``codex_turns``, found by ``session_files``.
 
-What a turn holds: each request the person typed and the agent's closing reply. Never thinking, tool calls or tool
-outputs. A turn is ``{id, requests: [{text, at}], reply, at, open, catalyst}``:
+What a turn holds: each request the person typed, the agent's closing reply, and what the agent DID in between
+(``work`` — the files it changed with the lines put in and taken out, the commands it ran, the files it opened, the
+pull requests and commits; ``session_work``, 2026-12-21). Never thinking, never what a file held or a command printed
+(git and gh apart). A turn is ``{id, requests: [{text, at}], reply, at, open, catalyst, work?}``:
 
     id         Claude Code: the id of the turn's first line in the file. Codex: the turn id Codex gives it.
     open       the agent had not stopped when the file was read — its reply is not final yet.
@@ -36,6 +38,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 import client_info
+import session_work
 
 TEXT_MAX = 20000                      # one request or one reply, as the server caps it
 CUT = "\n…[truncated]"
@@ -93,7 +96,7 @@ class _Walk:
 
     def _open(self, line_id: str, at: str) -> Dict[str, Any]:
         self.cur = {"id": line_id, "requests": [], "reply": "", "at": at, "open": True, "catalyst": self.catalyst,
-                    "acted": False, "interrupted": False, "done": False}
+                    "acted": False, "interrupted": False, "done": False, "work": session_work.Work()}
         self.tail, self.said_at = [], ""
         return self.cur
 
@@ -135,6 +138,9 @@ class _Walk:
                     name = client_info.tool_name(str(b.get("name") or ""))
                     if "catalyst-mcp__" in name:
                         self.catalyst = name.rsplit("__", 1)[-1] not in END_TOOLS
+                    elif self.cur is not None:               # what the agent did: a file changed, a command run
+                        self.cur["work"].call(str(b.get("name") or ""), b.get("input"), str(e.get("cwd") or ""),
+                                              str(e.get("gitBranch") or ""), str(b.get("id") or ""))
             if self.cur is not None:
                 self.cur["acted"] = True
             if any(b.get("type") == "tool_use" for b in blocks):
@@ -148,6 +154,10 @@ class _Walk:
             content = msg.get("content")
             if _is_tool_step(content):
                 self.tail = []
+                if self.cur is not None:                     # what came back: a refused change never happened
+                    for b in content:
+                        if isinstance(b, dict) and b.get("type") == "tool_result":
+                            self.cur["work"].result(str(b.get("tool_use_id") or ""), b.get("content"), b.get("is_error"))
                 return
             if e.get("isMeta") or e.get("isCompactSummary"):
                 return
@@ -203,6 +213,9 @@ class _Walk:
             turn = {k: t[k] for k in ("id", "requests", "reply", "at", "open", "catalyst")}
             if t.get("pending_reply"):
                 turn["pending_reply"] = t["pending_reply"]
+            work = t["work"].done() if t.get("work") is not None else None
+            if work:
+                turn["work"] = work
             out.append(turn)
         return out
 
@@ -310,16 +323,47 @@ def codex_meta(path: str) -> Dict[str, Any]:
     return out
 
 
+_CODEX_WANTED = ('"event_msg"', '"function_call"', '"function_call_output"', '"custom_tool_call', '"local_shell_call"',
+                 '"output_text"', '"session_meta"', '"turn_context"')
+
+
+def _codex_args(raw: Any) -> Dict[str, Any]:
+    """A Codex tool call's arguments: it writes them as a JSON text."""
+    if isinstance(raw, dict):
+        return raw
+    try:
+        got = json.loads(raw) if isinstance(raw, str) and raw.strip() else {}
+        return got if isinstance(got, dict) else {}
+    except Exception:
+        return {}
+
+
+def _codex_output(raw: Any) -> Tuple[str, bool]:
+    """``(what a Codex tool call printed, did it fail)`` — the output is a text, or a JSON text holding one."""
+    text, failed = (raw if isinstance(raw, str) else ""), False
+    if text.lstrip().startswith("{"):
+        try:
+            got = json.loads(text)
+            if isinstance(got, dict):
+                meta = got.get("metadata") if isinstance(got.get("metadata"), dict) else {}
+                failed = meta.get("exit_code") not in (None, 0)
+                text = str(got.get("output") or "")
+        except Exception:
+            pass
+    return text, failed
+
+
 def codex_turns(path: str, since: str = "") -> List[Dict[str, Any]]:
     """Every turn of a Codex session file: Codex marks each with ``task_started`` … ``task_complete`` and gives it an
     id; the request is the message the person sent in it, the reply Codex's own ``last_agent_message``."""
     turns: List[Dict[str, Any]] = []
     cur: Optional[Dict[str, Any]] = None
     catalyst = False
+    cwd = branch = remote = ""
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             for raw in fh:
-                if '"event_msg"' not in raw and '"function_call"' not in raw and '"output_text"' not in raw:
+                if not any(w in raw for w in _CODEX_WANTED):
                     continue
                 try:
                     e = json.loads(raw)
@@ -329,11 +373,30 @@ def codex_turns(path: str, since: str = "") -> List[Dict[str, Any]]:
                 if not isinstance(p, dict):
                     continue
                 at, kind, sub = _iso(e.get("timestamp")), e.get("type"), p.get("type")
+                if kind in ("session_meta", "turn_context"):       # where the session runs, and its repository
+                    cwd = str(p.get("cwd") or cwd)
+                    git = p.get("git") if isinstance(p.get("git"), dict) else {}
+                    branch, remote = str(git.get("branch") or branch), str(git.get("repository_url") or remote)
+                    continue
                 if kind == "response_item" and sub == "function_call":
                     name = client_info.tool_name(str(p.get("name") or ""))
                     space = str(p.get("namespace") or "")
                     if "catalyst-mcp__" in name or "catalyst" in space.lower():
                         catalyst = name.rsplit("__", 1)[-1] not in END_TOOLS
+                    elif cur is not None:
+                        cur["work"].call(str(p.get("name") or ""), _codex_args(p.get("arguments")), cwd, branch,
+                                         str(p.get("call_id") or ""))
+                elif kind == "response_item" and sub in ("custom_tool_call", "local_shell_call") and cur is not None:
+                    if sub == "local_shell_call":
+                        act = p.get("action") if isinstance(p.get("action"), dict) else {}
+                        args = {"command": act.get("command"), "workdir": act.get("working_directory")}
+                        cur["work"].call("shell", args, cwd, branch, str(p.get("call_id") or ""))
+                    else:
+                        cur["work"].call(str(p.get("name") or ""), {"input": p.get("input")}, cwd, branch,
+                                         str(p.get("call_id") or ""))
+                elif kind == "response_item" and sub in ("function_call_output", "custom_tool_call_output") and cur is not None:
+                    text, failed = _codex_output(p.get("output"))
+                    cur["work"].result(str(p.get("call_id") or ""), text, failed)
                 elif kind == "response_item" and sub == "message" and p.get("role") == "assistant" and cur is not None:
                     said = "\n".join(str(b.get("text") or "") for b in p.get("content") or []
                                      if isinstance(b, dict) and b.get("type") == "output_text")
@@ -346,7 +409,7 @@ def codex_turns(path: str, since: str = "") -> List[Dict[str, Any]]:
                         cur["catalyst"] = catalyst
                         turns.append(cur)
                     cur = {"id": str(p.get("turn_id") or ""), "requests": [], "reply": "", "at": at, "open": True,
-                           "catalyst": catalyst}
+                           "catalyst": catalyst, "work": session_work.Work(cwd, branch, remote)}
                 elif sub == "user_message" and cur is not None:
                     text = str(p.get("message") or "").strip()
                     if text:
@@ -363,8 +426,15 @@ def codex_turns(path: str, since: str = "") -> List[Dict[str, Any]]:
             turns.append(cur)
     except Exception:
         return []
-    out = [{k: t[k] for k in ("id", "requests", "reply", "at", "open", "catalyst")} for t in turns
-           if t.get("id") and (t["requests"] or t["reply"] or t["open"])]
+    out = []
+    for t in turns:
+        if not (t.get("id") and (t["requests"] or t["reply"] or t["open"])):
+            continue
+        turn = {k: t[k] for k in ("id", "requests", "reply", "at", "open", "catalyst")}
+        work = t["work"].done() if t.get("work") is not None else None
+        if work:
+            turn["work"] = work
+        out.append(turn)
     return [t for t in out if not since or (t.get("at") or "") >= since]
 
 

@@ -1505,7 +1505,18 @@ def _turns_now(event: Dict[str, Any], held: List[Dict[str, str]], reply: str) ->
     made_up = [{"id": uuid4().hex[:16], "requests": held, "reply": reply, "at": now}]
     if client_info.which(event) == client_info.CODEX:
         turn_id = str(event.get("turn_id") or "").strip()
-        return [dict(made_up[0], id=turn_id)] if turn_id else made_up
+        if not turn_id:
+            return made_up
+        turn = dict(made_up[0], id=turn_id)
+        try:                                        # what Codex did in this turn, from its own file
+            import session_turns
+            done = next((t for t in session_turns.codex_turns(str(event.get("transcript_path") or ""))
+                         if t.get("id") == turn_id), None)
+            if done and done.get("work"):
+                turn["work"] = done["work"]
+        except Exception as exc:
+            logger.warning("session file not read for the turn's work: %s", exc)
+        return [turn]
     try:
         import session_turns
         found = session_turns.claude_since_stop(str(event.get("transcript_path") or ""))
@@ -1517,10 +1528,12 @@ def _turns_now(event: Dict[str, Any], held: List[Dict[str, str]], reply: str) ->
     if not found or not found[-1].get("open"):
         return made_up
     last = found[-1]
-    out = [{"id": t["id"], "requests": t["requests"], "reply": t["reply"], "at": t["at"]}
+    out = [dict({"id": t["id"], "requests": t["requests"], "reply": t["reply"], "at": t["at"]},
+                **({"work": t["work"]} if t.get("work") else {}))
            for t in found[:-1] if t.get("requests") or t.get("reply")]
-    out.append({"id": last["id"], "requests": last.get("requests") or held,
-                "reply": reply or last.get("pending_reply") or "", "at": now})
+    out.append(dict({"id": last["id"], "requests": last.get("requests") or held,
+                     "reply": reply or last.get("pending_reply") or "", "at": now},
+                    **({"work": last["work"]} if last.get("work") else {})))
     return out
 
 
