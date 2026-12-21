@@ -40,6 +40,27 @@ An empty persona is not a problem to fix before the work. It is the first sessio
 | Open questions | what you still don't know that would change how you help | anything above you had to guess |
 | Routing table | managed — one row per reference | written for you |
 
+## A persona in the newer shape — thirteen sections and two sides
+
+Some personas are written in a newer shape. You can tell from the doc you read: it has *Domain expertise* and *Decision-making principles*. **Write a persona back in the section names it already has** — never rename a section, never add an older one beside a newer one.
+
+| Newer section | Holds what these sections held |
+|---|---|
+| Role & responsibilities | the same |
+| Goals & priorities | Mission & priorities · What they're driving now |
+| Domain expertise | Their expertise map · What they know deeply — a list that names each expertise and the Mindspace that holds it, never its content; the depth is still `10-expertise-map` |
+| Decision-making principles | How they decide · Judgment & taste |
+| Problem-solving approach | How they solve problems |
+| Working preferences | How they like things · How they communicate · Operating rhythm |
+| Knowledge & resources | new — the documents, tools, dashboards, tables and repositories they reach for, by name |
+| Expertise network | Their people |
+| Lessons learned | What happened before |
+| When to push back · Wingman preferences · What you may do on your own · Open questions | the same |
+
+Wherever this page names an older section, read the newer one that holds it. The rule that sorts a line: what is true of the person wherever they work goes in the persona; how one system or one piece of work is done is an expertise (a Mindspace), and the persona only names it.
+
+**Two sides, which you read and never write:** `20-engineering` (the repositories they work in, their stack, their coding style, how they build, test and ship, their design principles, the systems they know) and `21-product-business` (what they own in the product, the metrics they watch, their go-to data, the levers they reach for, how they analyse, customers and market). Catalyst writes them at the day end from what their coding sessions left in memory; read the one that fits before working with them on code or on a product or business question.
+
 ## The expert mindmap — `10-expertise-map`
 
 The core section is the crisp map: five to ten lines, the branches. The depth is ONE reference with a fixed name, `10-expertise-map` — their mental core as the company meets it: every expertise of the core map broken into a graph of the **terms** they use (and what each means in *their* mouth), the **concepts** behind them, the **definitions** they hold to (a metric's numerator and denominator, a cut-off, what a status means), the **rules of thumb** with their numbers, the **traps**, and how each branch **connects** to the others and to the colleagues' expertise they draw on. The core section ends with a managed pointer line to it, so you always know where the depth is; the routing table lists it too.

@@ -95,7 +95,17 @@ def attended(event: Dict[str, Any]) -> bool:
     flag = os.environ.get("CLAUDE_CODE_SESSION_ATTENDED")
     if flag in ("0", "1"):
         return flag == "1"
-    return not str(os.environ.get("CLAUDE_CODE_ENTRYPOINT") or "").startswith("sdk")
+    if str(os.environ.get("CLAUDE_CODE_ENTRYPOINT") or "").startswith("sdk"):
+        return False
+    # Claude Code keeps a record of every tab a person has open (``sessions/<pid>.json``) and a file of the session
+    # itself. A session with neither, on a machine where other tabs have a record, was started by a script
+    # (``claude -p --no-session-persistence`` writes none, and a script may strip the environment that says so): found
+    # 2026-12-21, two test calls synced as coding sessions. A session that keeps its own file is a tab someone can
+    # come back to, whatever app opened it: it stays a person's.
+    path = str(event.get("transcript_path") or "")
+    if path and os.path.isfile(path):
+        return True
+    return not _claude_keeps_records()
 
 
 def closing_reply(event: Dict[str, Any]) -> str:
@@ -176,6 +186,21 @@ def _claude_live(session_id: str) -> Dict[str, Any]:
     except Exception:
         pass
     return {}
+
+
+def _claude_keeps_records() -> bool:
+    """Whether this Claude Code writes a live record per tab: at least one readable record with a session id."""
+    try:
+        for path in (_claude_dir() / "sessions").glob("*.json"):
+            try:
+                live = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(live, dict) and live.get("sessionId"):
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def claude_session_name(session_id: str, transcript_path: str = "") -> str:

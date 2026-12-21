@@ -210,6 +210,29 @@ def test_a_script_started_session_is_never_sent(lab):
     assert client_info.attended({"turn_id": "t", "transcript_path": str(rollout)}) is True
 
 
+def test_a_session_with_no_tab_record_beside_tabs_that_have_one_is_a_scripts(lab, monkeypatch):
+    """Found 2026-12-21: two ``claude -p --no-session-persistence`` test calls, their environment stripped, were synced
+    as a person's coding sessions. Claude Code keeps a record per open tab and a file per session; a session with
+    neither, where other tabs have a record, was started by a script. Where no tab has a record at all nothing can be
+    told, and a session that keeps its own file is a tab someone can come back to: both read as a person's."""
+    home, _fire, _posted = lab
+    for name in ("CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
+    assert client_info.attended({"session_id": "lonely"}) is True            # no records on this machine at all
+    live = home / ".claude" / "sessions"
+    live.mkdir(parents=True, exist_ok=True)
+    (live / "7.json").write_text(json.dumps({"sessionId": "a-tab", "kind": "interactive"}))
+    assert client_info.attended({"session_id": "a-tab"}) is True
+    assert client_info.attended({"session_id": "lonely"}) is False
+    assert client_info.attended({"session_id": "lonely", "transcript_path": str(home / "gone.jsonl")}) is False
+    kept = home / "kept.jsonl"
+    kept.write_text("{}\n")
+    assert client_info.attended({"session_id": "lonely", "transcript_path": str(kept)}) is True
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ATTENDED", "1")                   # Claude Code's own word still wins
+    assert client_info.attended({"session_id": "lonely"}) is True
+
+
 def test_without_a_catalyst_sign_in_or_with_an_ended_one_nothing_is_held_or_sent(lab):
     home, fire, posted = lab
     base = {"session_id": "s3", "transcript_path": str(home / "none.jsonl")}
