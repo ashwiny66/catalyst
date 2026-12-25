@@ -215,6 +215,7 @@ _WORKSPACE_BOUND_MODES: set = set()
 # mode): the Wingman has ONE planning artefact — the PRD the PM shapes in
 # conversation — and one tracker — the shared ToDos. A plan-mode detour
 # would park the session behind Claude Code's own approve-the-plan gate instead.
+# Only where the tab has a Mindspace open: a tab that merely read memory keeps plan mode (2026-12-25).
 _PLAN_MODE_TOOLS = {"EnterPlanMode", "ExitPlanMode"}
 
 # Session routing is CLIENT-SIDE. The remote MCP server holds NO active-session
@@ -528,6 +529,11 @@ def main() -> int:
         _debug_log(f"  → ALLOW {bare_name} + inject session_id={stamped[:8] or '(fresh)'} [{_src}]")
         return _emit_allow_updated_input(tool_input)
     # ── Plan mode is not part of a Catalyst session (2026-09-06) ────────
+    # … and a tab that only READ memory is not one (2026-12-25): memory is read from every coding tab now, and such a
+    # tab has a row with no Mindspace. It keeps Claude Code's own plan mode; a tab with a Mindspace open does not.
+    if tool_name in _PLAN_MODE_TOOLS and not (entry.get("session_id") or "").strip():
+        _debug_log(f"  → ALLOW {tool_name} (plan mode; no Mindspace open in this tab)")
+        return 0
     if tool_name in _PLAN_MODE_TOOLS:
         _debug_log(f"  → DENY {tool_name} (plan mode; Catalyst session live)")
         return _emit_deny(
