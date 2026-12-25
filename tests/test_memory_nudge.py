@@ -120,3 +120,15 @@ def test_short_messages_and_commands_are_left_alone(monkeypatch):
     assert _run("yes", server, monkeypatch=monkeypatch) == ""
     assert _run("/catalyst:sync this tab", server, monkeypatch=monkeypatch) == ""
     assert server.bodies == []
+
+
+def test_the_message_is_the_persons_own_words_never_the_editors_wrapper():
+    """0.1.154: an opened-file note, a selection or a reminder around the message is taken out before anything is sent;
+    pasted text stays, after their own words; a wrapper alone is nothing to ask."""
+    note = "<ide_opened_file>The user opened the file /x/Gateway notes.md in the IDE. This may or may not be related.</ide_opened_file>"
+    assert MN.own_words(note + " how is reachability going?") == "how is reachability going?"
+    assert MN.own_words("<ide_selection>The user selected the lines 1 to 9:\nclass A:\n  pass\n</ide_selection>\nwhy does this fail") == "why does this fail"
+    assert MN.own_words('see <pasted_content id="7">the accept rate fell</pasted_content id="7"> is it right') == "see is it right the accept rate fell"
+    assert MN.own_words("fix it <ide_selection>900 lines, cut by a length limit") == "fix it"
+    assert MN.own_words(note) == ""
+    assert MN.TIMEOUT_S == 4.0

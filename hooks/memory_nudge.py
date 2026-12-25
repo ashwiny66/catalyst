@@ -23,6 +23,7 @@ Two things it can add before Claude reads a message:
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -35,8 +36,28 @@ SIGNED_IN = Path.home() / ".claude" / "state" / "catalyst-events-jwt.json"
 MIN_CHARS = 12
 MESSAGE_CHARS = 2000            # the head of the message is what it is about
 SEEN_MAX = 400                  # the newest ids a session was shown
-TIMEOUT_S = 3.0
+TIMEOUT_S = 4.0                 # the hook itself may run 5 s (hooks.json); a slow first answer after a server restart fits in 4
 TIMEOUT_MIN_S, TIMEOUT_MAX_S = 0.5, 4.5
+
+# Claude Code wraps things around what a person types — the file open in their editor, the lines they selected, a reminder
+# from the app. They are not the message: left in, Catalyst searched for the wrapper's words (0.1.153: "how is
+# reachability going?" arrived behind an opened-file note and found nothing). Pasted text is theirs to bring, so it stays,
+# after their own words. The server applies the same rule; taking them out here keeps a long selection from pushing the
+# person's words past the length that is sent.
+_WRAPPERS = ("ide_opened_file", "ide_selection", "ide_diagnostics", "system-reminder", "command-name", "command-message",
+             "command-args", "local-command-stdout", "local-command-stderr", "user-prompt-submit-hook", "catalyst")
+_WRAPPED = re.compile(r"<(" + "|".join(_WRAPPERS) + r")\b[^>]*>.*?</\1\s*>", re.S | re.I)
+_CUT_WRAPPER = re.compile(r"<(" + "|".join(_WRAPPERS) + r")\b[^>]*>.*$", re.S | re.I)
+_PASTED = re.compile(r"<pasted_content\b[^>]*>(.*?)(?:</pasted_content[^>]*>|$)", re.S | re.I)
+
+
+def own_words(message: Any) -> str:
+    """What the person typed, without what the app wrapped around it; pasted text follows their own words."""
+    raw = _WRAPPED.sub(" ", str(message or ""))
+    pasted = " ".join(" ".join(m.split()) for m in _PASTED.findall(raw))
+    own = " ".join(_CUT_WRAPPER.sub(" ", _PASTED.sub(" ", raw)).split())
+    return (own + (" " + pasted if pasted else "")).strip()
+
 
 LINE = ("Catalyst knows their company — its business, its engineering and its expertise. If that bears on this message, "
         "check it first (recall, search, topics, read_org_skill) and bring the insight and expertise that moves the work "
@@ -201,7 +222,7 @@ def main(stream=None) -> int:
             except Exception:
                 pass
         return 0
-    prompt = " ".join(str(event.get("prompt") or "").split())
+    prompt = own_words(event.get("prompt"))
     if len(prompt) < MIN_CHARS or prompt[:1] in "/!#" or not SIGNED_IN.exists():
         return 0
     first = not _marker(session_id).exists()
