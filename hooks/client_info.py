@@ -4,7 +4,8 @@ Codex runs the same ``hooks/hooks.json`` with the same event JSON, so one set of
 The differences live HERE and nowhere else (checked against Codex 0.148's real payloads):
 
     tool names     Codex writes our server as ``mcp__catalyst_mcp__<tool>`` (underscore); Claude Code as
-                   ``mcp__plugin_catalyst_catalyst-mcp__<tool>``. ``tool_name`` gives every hook the hyphen form.
+                   ``mcp__plugin_catalyst_catalyst-mcp__<tool>``; the Claude desktop app as an id,
+                   ``mcp__<id>__<tool>``. ``tool_name`` gives every hook the hyphen form.
     transcript     Codex's rollout file holds ``{type, payload}`` lines, not Claude's ``{message: …}``.
                    ``rollout_turn`` reads them.
     session name   Claude Code: ``~/.claude/sessions/<pid>.json`` (the live tab, renames included), else the
@@ -25,6 +26,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -41,10 +43,67 @@ def which(event: Dict[str, Any]) -> str:
     return CODEX if event.get("turn_id") or name.startswith("rollout-") else CLAUDE_CODE
 
 
+OUR_SERVER = "catalyst-mcp"
+_WORKSPACE = "coding_workspace__"
+# Tool names only Catalyst has: seeing one tells us which server is ours, whatever the app called it.
+_OURS_ALONE = frozenset({
+    "open_scratchpad", "ensure_auth", "focus_on_expertise", "switch_mindspace", "list_mindspaces", "share_mindspace",
+    "start_app_building", "start_spec", "start_analysis", "abandon_build", "recall_mindspace_history",
+    "recall_coding_history", "announce_build_plan", "complete_build",
+})
+_SERVERS_PATH = Path.home() / ".claude" / "state" / "catalyst-mcp-servers.json"
+_SERVERS_KEPT = 20
+
+
+def _our_servers() -> Dict[str, str]:
+    """The server names this computer has seen Catalyst's tools under (name → when first seen)."""
+    try:
+        doc = json.loads(_SERVERS_PATH.read_text(encoding="utf-8"))
+        rows = doc.get("servers") if isinstance(doc, dict) else None
+        return {str(k): str(v) for k, v in rows.items()} if isinstance(rows, dict) else {}
+    except Exception:
+        return {}
+
+
+def _remember_server(server: str) -> None:
+    """Keep ``server`` as one of ours. Never raises: a hook must not fail because a note could not be written."""
+    try:
+        rows = _our_servers()
+        if server in rows:
+            return
+        rows[server] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if len(rows) > _SERVERS_KEPT:
+            rows = dict(sorted(rows.items(), key=lambda kv: kv[1])[-_SERVERS_KEPT:])
+        _SERVERS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _SERVERS_PATH.with_name(_SERVERS_PATH.name + ".%d.tmp" % os.getpid())
+        tmp.write_text(json.dumps({"servers": rows}), encoding="utf-8")
+        os.replace(tmp, _SERVERS_PATH)
+    except Exception:
+        pass
+
+
 def tool_name(name: str) -> str:
-    """The tool's name with our server spelled ``catalyst-mcp``, as every other check in the hooks expects."""
+    """The tool's name with our server spelled ``catalyst-mcp``, as every other check in the hooks expects.
+
+    Codex writes the server ``catalyst_mcp``. The Claude desktop app names every remote server by an id
+    (``mcp__98c614ab-…__ensure_auth``, 2026-12-30), so there the hooks never saw a Catalyst tool: the sign-in the
+    hooks need was not kept and a tab was never tied to its Mindspace. A server is ours when one of its tools is in
+    Catalyst's workspace (``coding_workspace__…``) or carries a name only Catalyst has; it is remembered then, so
+    its plainly named tools (``end``, ``logout``, ``health_check``) are ours as well."""
     name = name or ""
-    return name.replace("catalyst_mcp__", "catalyst-mcp__", 1) if name.startswith("mcp__") else name
+    if not name.startswith("mcp__"):
+        return name
+    name = name.replace("catalyst_mcp__", "catalyst-mcp__", 1)
+    if OUR_SERVER + "__" in name:
+        return name
+    server, _, bare = name[len("mcp__"):].partition("__")
+    if not server or not bare:
+        return name
+    if bare.startswith(_WORKSPACE) or bare in _OURS_ALONE:
+        _remember_server(server)
+    elif server not in _our_servers():
+        return name
+    return "mcp__%s__%s" % (OUR_SERVER, bare)
 
 
 def info(event: Dict[str, Any]) -> Dict[str, str]:
