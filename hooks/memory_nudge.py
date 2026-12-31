@@ -17,6 +17,10 @@ Two things it can add before Claude reads a message:
 - The first message of a session (and the first after a compaction) also gets the fuller note with the tool names.
 - Skipped: a message under 12 characters, a slash command, a ``!`` shell line, a ``#`` note, a machine where nobody ever
   signed in to Catalyst. A session a script started is never sent to the server (it keeps the one-line nudge).
+- What the person sees of it (0.1.155; ``brain_status.py``): Claude Code's working line while the hook runs
+  ("Checking the Company Brain…", ``statusMessage`` in hooks.json), one receipt line in the conversation when it handed
+  something over (``systemMessage``; ``CATALYST_MEMORY_HOOK_RECEIPT=0`` turns it off on a machine), the same on the
+  terminal status line, and ``/catalyst:brain`` for what was handed in full (``--last``).
 - The whole server exchange has ONE budget, ``CATALYST_MEMORY_HOOK_TIMEOUT_S`` (default 3 s; the hook's own limit in
   hooks.json is 5 s). Prints only the hook's JSON; always exits 0.
 """
@@ -160,9 +164,11 @@ def _app(event: Dict[str, Any]) -> str:
 
 
 def ask(prompt: str, session_id: str, event: Dict[str, Any], *, door: Optional[Dict[str, Any]] = None,
-        post: Optional[Callable[..., Optional[Dict[str, Any]]]] = None) -> Optional[Dict[str, Any]]:
+        post: Optional[Callable[..., Optional[Dict[str, Any]]]] = None,
+        on_ask: Optional[Callable[[], None]] = None) -> Optional[Dict[str, Any]]:
     """What Catalyst hands this message: the server's answer (``{"on": false}`` when the person has it off), or None when
-    it could not be asked in time. A person not known to have it on is first asked about with no message text."""
+    it could not be asked in time. A person not known to have it on is first asked about with no message text.
+    ``on_ask`` is called once, right before the message itself is sent (never for a person who has it off)."""
     door = door or _door()
     if not door:
         return None
@@ -184,6 +190,11 @@ def ask(prompt: str, session_id: str, event: Dict[str, Any], *, door: Optional[D
             return None                # it is on, but this message's time is spent: the next one gets its facts
     shown = _read(_shown_path(session_id))
     seen = [s for s in (shown.get("seen") or []) if isinstance(s, str)][-SEEN_MAX:]
+    if on_ask:
+        try:
+            on_ask()
+        except Exception:
+            pass
     got = post(door["url"], door["token"], {"message": prompt[:MESSAGE_CHARS], "seen": seen, "client": client,
                                             "last_topic": str(shown.get("last_topic") or "")}, max(0.1, left()))
     if got is None:
@@ -198,18 +209,69 @@ def ask(prompt: str, session_id: str, event: Dict[str, Any], *, door: Optional[D
     return got
 
 
-def context_for(prompt: str, session_id: str, event: Dict[str, Any], first: bool, *,
-                asker: Optional[Callable[..., Optional[Dict[str, Any]]]] = None) -> str:
+def context_of(got: Optional[Dict[str, Any]], first: bool) -> str:
     """What is added to this message: the server's block when the person has the memory hook on; nothing when it is on
     and there is nothing to add; else the one-line nudge. The first message of a session always carries the fuller note."""
-    got = (asker or ask)(prompt, session_id, event) if _a_person(event) else None
     if got and got.get("on") and not got.get("why"):
         block = str(got.get("block") or "").strip()
         return "\n\n".join(x for x in (NOTE if first else "", block) if x)
     return NOTE if first else LINE
 
 
-def main(stream=None) -> int:
+def context_for(prompt: str, session_id: str, event: Dict[str, Any], first: bool, *,
+                asker: Optional[Callable[..., Optional[Dict[str, Any]]]] = None) -> str:
+    got = (asker or ask)(prompt, session_id, event) if _a_person(event) else None
+    return context_of(got, first)
+
+
+def _receipt_on() -> bool:
+    """The receipt line in the conversation: on unless this machine turned it off (CATALYST_MEMORY_HOOK_RECEIPT=0)."""
+    try:
+        import hook_record as HR
+        return str(HR._resolve_config("CATALYST_MEMORY_HOOK_RECEIPT", "1") or "1").strip().lower() not in ("0", "off", "false", "no")
+    except Exception:
+        return True
+
+
+def handed(prompt: str, session_id: str, event: Dict[str, Any], first: bool, *,
+           asker: Optional[Callable[..., Optional[Dict[str, Any]]]] = None) -> Dict[str, str]:
+    """This message's hand-over: ``context`` for Claude and ``receipt`` for the person (one line saying what the Company
+    Brain gave; empty when it was not asked or had nothing to add). While the server is asked the terminal status line
+    shows it; what was handed is kept on this machine for ``/catalyst:brain``."""
+    try:
+        import brain_status as BS
+    except Exception:
+        BS = None
+    status_line = BS is not None and _app(event) == "claude_code"
+    asked = {"yes": False, "at": 0.0}
+
+    def _on_ask() -> None:
+        asked["yes"], asked["at"] = True, time.monotonic()
+        if status_line:
+            BS.checking(session_id)
+
+    got = (asker or ask)(prompt, session_id, event, on_ask=_on_ask) if _a_person(event) else None
+    note = None
+    if BS is not None and asked["yes"]:
+        try:
+            note = BS.receipt(got, True)
+            if status_line:
+                BS.done(session_id, note)
+            BS.remember(session_id, prompt, got, note, time.monotonic() - asked["at"], state=STATE)
+        except Exception:
+            note = None
+    return {"context": context_of(got, first), "receipt": str((note or {}).get("text") or "")}
+
+
+def main(stream=None, argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if "--last" in argv:               # /catalyst:brain: what the last messages of this tab were handed
+        try:
+            import brain_status as BS
+            sys.stdout.write(BS.last_text(state=STATE) + "\n")
+        except Exception as exc:
+            sys.stdout.write(f"Could not read what was handed over: {type(exc).__name__}\n")
+        return 0
     try:
         event: Dict[str, Any] = json.loads((stream or sys.stdin).read() or "{}")
     except Exception:
@@ -232,11 +294,15 @@ def main(stream=None) -> int:
             _marker(session_id).write_text("1")
         except Exception:
             pass                       # best effort: the fuller note may come once more
-    context = context_for(prompt, session_id, event, first)
-    if context:
-        sys.stdout.write(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "UserPromptSubmit",
-            "additionalContext": f"<catalyst>\n{context}\n</catalyst>"}}))
+    got = handed(prompt, session_id, event, first)
+    out: Dict[str, Any] = {}
+    if got["context"]:
+        out["hookSpecificOutput"] = {"hookEventName": "UserPromptSubmit",
+                                     "additionalContext": f"<catalyst>\n{got['context']}\n</catalyst>"}
+    if got["receipt"] and _receipt_on():
+        out["systemMessage"] = "\u26a1 " + got["receipt"]
+    if out:
+        sys.stdout.write(json.dumps(out))
     return 0
 
 

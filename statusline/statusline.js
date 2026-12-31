@@ -14,6 +14,8 @@
  *   ⚡ catalyst · 4 recovered · 2 Wingmen · 1 expertise learned · 3 memories recorded
  *   ⚡ catalyst · from Devin's Wingman 2m ago       ← panes rotate every 4 s
  *   ⚡ catalyst · learned expertise 5m ago
+ *   ⚡ catalyst ⠹ checking the Company Brain        ← the memory hook is asking (hooks/brain_status.py)
+ *   ⚡ catalyst · Company Brain: 10 facts · 4 expertise · Open batching rollout   ← held 12 s, then in the tally
  *
  * Node, like supermemory's renderer and for the same reason: it is the one runtime a
  * Claude Code user reliably has on macOS, Linux AND Windows (python3 is not a command
@@ -36,6 +38,7 @@ const LINK = path.join(HOME, '.catalyst-claude', 'statusline-current');
 const SCHEMA = 1;
 
 const INFLIGHT_TTL_MS = 120 * 1000;   // a PreToolUse with no PostToolUse (denied / crashed) stops spinning here
+const BRAIN_HOLD_MS = 12 * 1000;      // what the Company Brain handed the last message stays this long, then joins the tally
 const PANE_TICKS = 4;                 // seconds a pane stays before the next
 const EMPHASIS_TICKS = 2;             // seconds each tally part stays bold
 const CREST_STRIDE = 3;               // letters the shimmer crest jumps per tick (coprime with "catalyst".length)
@@ -96,10 +99,19 @@ function render(st, now) {
   const inflight = st.inflight;
   if (inflight && inflight.at != null) {
     const dt = now - Number(inflight.at);
-    if (dt >= 0 && dt < INFLIGHT_TTL_MS) {
+    // an entry may name a shorter life of its own (the memory hook's check)
+    const own = Number(inflight.ttl_s) > 0 ? Number(inflight.ttl_s) * 1000 : INFLIGHT_TTL_MS;
+    if (dt >= 0 && dt < Math.min(INFLIGHT_TTL_MS, own)) {
       const spin = SPINNER[(tick * 3) % SPINNER.length];
       return `${brand} ${BASE}${spin}${RESET} ${WHITE}${inflight.label || 'working'}${RESET}`;
     }
+  }
+
+  // what the Company Brain handed the message just sent (hooks/brain_status.py)
+  const brain = st.last_brain;
+  if (brain && brain.label && brain.at != null) {
+    const dt = now - Number(brain.at);
+    if (dt >= 0 && dt < BRAIN_HOLD_MS) return `${brand} ${WHITE}·${RESET} ${WHITE}${brain.label}${RESET}`;
   }
 
   const parts = [];
@@ -108,6 +120,13 @@ function render(st, now) {
   if (wingmen > 0) parts.push(plural(wingmen, 'Wingman', 'Wingmen'));
   if (Number(st.expertise) > 0) parts.push(`${st.expertise} expertise learned`);
   if (Number(st.memories) > 0) parts.push(plural(Number(st.memories), 'memory recorded', 'memories recorded'));
+  const bf = Number(st.brain_facts) || 0;
+  const be = Number(st.brain_expertise) || 0;
+  if (bf || be) {
+    const got = bf ? [plural(bf, 'fact', 'facts')] : [];
+    if (be) got.push(`${be} expertise`);
+    parts.push(`${got.join(' and ')} from the Company Brain`);
+  }
   if (parts.length === 0) return `${brand} ${WHITE}· ready${RESET}`;
 
   // Rotate real content: the tally, then live relative ages that tick upward.

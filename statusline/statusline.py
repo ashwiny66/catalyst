@@ -11,6 +11,8 @@ sockets on Windows), the state is plain JSON, nothing here needs a POSIX-only mo
     ⚡ catalyst ⠹ reaching Devin's Wingman          ← a tool call in flight
     ⚡ catalyst · 4 recovered · 2 Wingmen · 1 expertise learned · 3 memories recorded
     ⚡ catalyst · from Devin's Wingman 2m ago       ← panes rotate every 4 s
+    ⚡ catalyst ⠹ checking the Company Brain        ← the memory hook is asking (hooks/brain_status.py)
+    ⚡ catalyst · Company Brain: 10 facts · 4 expertise · Open batching rollout   ← held 12 s, then in the tally
 """
 from __future__ import annotations
 
@@ -31,6 +33,7 @@ LINK = os.path.join(HOME, ".catalyst-claude", "statusline-current")
 SCHEMA = 1
 
 INFLIGHT_TTL_S = 120
+BRAIN_HOLD_S = 12                  # what the Company Brain handed the last message stays this long, then joins the tally
 PANE_TICKS = 4
 EMPHASIS_TICKS = 2
 CREST_STRIDE = 3
@@ -114,9 +117,20 @@ def render(st, now_ms: float) -> str:
         return f"{brand} {WHITE}· ready{RESET}"
 
     inflight = st.get("inflight") or None
-    if inflight and inflight.get("at") is not None and 0 <= now_ms - float(inflight["at"]) < INFLIGHT_TTL_S * 1000:
-        spin = SPINNER[(tick * 3) % len(SPINNER)]
-        return f"{brand} {BASE}{spin}{RESET} {WHITE}{inflight.get('label') or 'working'}{RESET}"
+    if inflight and inflight.get("at") is not None:
+        ttl = INFLIGHT_TTL_S                       # an entry may name a shorter life of its own (the memory hook's check)
+        try:
+            if float(inflight.get("ttl_s") or 0) > 0:
+                ttl = min(ttl, float(inflight["ttl_s"]))
+        except Exception:
+            pass
+        if 0 <= now_ms - float(inflight["at"]) < ttl * 1000:
+            spin = SPINNER[(tick * 3) % len(SPINNER)]
+            return f"{brand} {BASE}{spin}{RESET} {WHITE}{inflight.get('label') or 'working'}{RESET}"
+
+    brain = st.get("last_brain") or None           # what the Company Brain handed the message just sent
+    if brain and brain.get("label") and brain.get("at") is not None and 0 <= now_ms - float(brain["at"]) < BRAIN_HOLD_S * 1000:
+        return f"{brand} {WHITE}·{RESET} {WHITE}{brain['label']}{RESET}"
 
     parts = []
     if int(st.get("recovered") or 0) > 0:
@@ -128,6 +142,12 @@ def render(st, now_ms: float) -> str:
         parts.append(f"{st['expertise']} expertise learned")
     if int(st.get("memories") or 0) > 0:
         parts.append(plural(int(st["memories"]), "memory recorded", "memories recorded"))
+    bf, be = int(st.get("brain_facts") or 0), int(st.get("brain_expertise") or 0)
+    if bf or be:
+        got = [plural(bf, "fact", "facts")] if bf else []
+        if be:
+            got.append(f"{be} expertise")
+        parts.append(" and ".join(got) + " from the Company Brain")
     if not parts:
         return f"{brand} {WHITE}· ready{RESET}"
 
